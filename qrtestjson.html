@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Voucher</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Arial', sans-serif; background-color: #f8f9fa; }
+
+        .controls {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 16px 20px;
+            background: #fff;
+            border-bottom: 1px solid #dee2e6;
+            flex-wrap: wrap;
+        }
+        .controls label { font-weight: bold; font-size: 14px; }
+        .controls input[type=number] {
+            width: 80px; padding: 6px 8px;
+            border: 1px solid #ced4da; border-radius: 6px; font-size: 14px;
+        }
+        .controls button {
+            padding: 8px 18px; font-size: 14px; font-weight: bold;
+            border: none; border-radius: 6px; cursor: pointer;
+            transition: background 0.2s, transform 0.1s;
+        }
+        .btn-load { background: #007BFF; color: #fff; }
+        .btn-load:hover { background: #0056b3; transform: scale(1.03); }
+        .btn-prev { background: #6c757d; color: #fff; }
+        .btn-prev:hover { background: #545b62; }
+        .btn-next { background: #6c757d; color: #fff; }
+        .btn-next:hover { background: #545b62; }
+        .btn-prev:disabled, .btn-next:disabled { opacity: 0.5; cursor: not-allowed; }
+        #statusText { font-size: 13px; color: #555; margin-left: auto; }
+
+        .voucher-container {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 15px;
+            justify-content: center;
+            padding: 20px;
+            background: white;
+        }
+        .voucher {
+            background: white;
+            border: 4px solid #007BFF;
+            border-radius: 12px;
+            padding: 15px;
+            text-align: center;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+            transition: transform 0.2s, box-shadow 0.3s;
+            width: 350px;
+        }
+        .voucher:hover { transform: scale(1.03); box-shadow: 0 6px 12px rgba(0,0,0,0.15); }
+        .voucher img {
+            margin: 10px 0;
+            border: 2px solid #007BFF;
+            border-radius: 8px;
+            padding: 5px;
+            background-color: #fff;
+        }
+        .voucher-code {
+            font-weight: bold; font-size: 18px; color: #28a745;
+            background: #e9f7ef; display: inline-block;
+            padding: 5px 10px; border-radius: 5px; margin-top: 5px;
+        }
+        .voucher-title { font-size: 16px; font-weight: bold; color: #343a40; }
+        .voucher-url   { font-size: 12px; color: #555; word-break: break-all; margin: 4px 0; }
+
+        .download-button {
+            display: block; margin: 20px auto; padding: 12px 24px;
+            font-size: 18px; font-weight: bold; color: white;
+            background: linear-gradient(45deg, #28a745, #218838);
+            border: none; border-radius: 8px; cursor: pointer;
+            transition: background 0.3s, transform 0.2s;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        .download-button:hover { background: linear-gradient(45deg,#218838,#1e7e34); transform: scale(1.05); }
+
+        #emptyMsg   { text-align:center; padding: 40px; color:#888; font-size:16px; display:none; }
+        #loadingMsg { text-align:center; padding: 40px; color:#007BFF; font-size:16px; display:none; }
+    </style>
+</head>
+<body>
+
+<div class="controls">
+    <label for="tableInput">Tabel:</label>
+    <input type="text" id="tableInput" value="nilai1_json"
+        style="width:160px;padding:6px 8px;border:1px solid #ced4da;border-radius:6px;font-size:14px;">
+
+    <label for="limitInput">Per halaman:</label>
+    <input type="number" id="limitInput" value="15" min="1" max="100">
+
+    <button class="btn-load" onclick="loadPage(0)">Muat</button>
+    <button class="btn-prev" id="btnPrev" onclick="prevPage()" disabled>&#8592; Prev</button>
+    <button class="btn-next" id="btnNext" onclick="nextPage()">Next &#8594;</button>
+
+    <span id="statusText">-</span>
+</div>
+
+<div id="loadingMsg">Memuat data...</div>
+<div id="emptyMsg">Tidak ada data dengan x_02 kosong di tabel ini.</div>
+<div class="voucher-container" id="voucherContainer"></div>
+
+<button class="download-button" onclick="downloadVouchers()">Download JPG</button>
+
+<script>
+    const API_BASE = 'https://lidan-co-id.pages.dev/api/contacts_filter_dinamis7';
+    const AUTH_KEY = 'admin';
+
+    let currentOffset = 0;
+    let currentLimit  = 15;
+    let currentTable  = 'nilai1_json';
+    let totalData     = 0;
+
+    async function loadPage(offset) {
+        currentTable  = document.getElementById('tableInput').value.trim() || 'contacts';
+        currentLimit  = parseInt(document.getElementById('limitInput').value) || 15;
+        currentOffset = offset;
+
+        document.getElementById('loadingMsg').style.display   = 'block';
+        document.getElementById('emptyMsg').style.display     = 'none';
+        document.getElementById('voucherContainer').innerHTML = '';
+        document.getElementById('statusText').textContent     = 'Memuat...';
+        document.getElementById('btnPrev').disabled = true;
+        document.getElementById('btnNext').disabled = true;
+
+        // x_02_isempty=1 → WHERE (x_02 IS NULL OR x_02 = '')
+        // Menangkap keduanya: nilai NULL maupun string kosong
+        const url = new URL(API_BASE);
+        url.searchParams.set('table',         currentTable);
+        url.searchParams.set('x_02_isempty',  '1');
+        url.searchParams.set('limit',         currentLimit);
+        url.searchParams.set('offset',        currentOffset);
+
+        try {
+            const res = await fetch(url.toString(), {
+                headers: {
+                    'X-Custom-Auth': AUTH_KEY,
+                    'Content-Type': 'application/json'
+                }
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const json = await res.json();
+
+            if (!json.success) throw new Error(json.error || 'Gagal memuat data');
+
+            const page = json.data || [];
+            totalData  = json.total ?? page.length;
+
+            document.getElementById('loadingMsg').style.display = 'none';
+
+            if (page.length === 0) {
+                document.getElementById('emptyMsg').style.display = 'block';
+                document.getElementById('statusText').textContent = 'Tidak ada data x_02 kosong.';
+                return;
+            }
+
+            renderVouchers(page);
+
+            const from = currentOffset + 1;
+            const to   = currentOffset + page.length;
+            document.getElementById('statusText').textContent =
+                `Menampilkan ${from}–${to} dari ${totalData} data`;
+
+            document.getElementById('btnPrev').disabled = (currentOffset === 0);
+            document.getElementById('btnNext').disabled = (to >= totalData);
+
+        } catch (err) {
+            document.getElementById('loadingMsg').style.display = 'none';
+            document.getElementById('statusText').textContent   = 'Error: ' + err.message;
+            console.error(err);
+        }
+    }
+
+    function prevPage() {
+        loadPage(Math.max(0, currentOffset - currentLimit));
+    }
+
+    function nextPage() {
+        loadPage(currentOffset + currentLimit);
+    }
+
+    function buildQrUrl(token) {
+        const baseUrl   = 'https://psikotest.lidan.co.id/';
+        const targetUrl = baseUrl + '?token=' + encodeURIComponent(token);
+        return {
+            qr:  'https://api.qrserver.com/v1/create-qr-code/?data=' + encodeURIComponent(targetUrl) + '&size=150x150',
+            url: baseUrl
+        };
+    }
+
+    function renderVouchers(data) {
+        const container = document.getElementById('voucherContainer');
+        container.innerHTML = '';
+        data.forEach(row => {
+            const token = row.x_01 || '';
+            const { qr, url } = buildQrUrl(token);
+            const div = document.createElement('div');
+            div.className = 'voucher';
+            div.innerHTML = `
+                <p class="voucher-title">ID: ${row.id_x} &nbsp;|&nbsp; ${currentTable}</p>
+                <p>QR Code:</p>
+                <img src="${qr}" alt="QR Code" width="150" height="150" crossorigin="anonymous" />
+                <p class="voucher-url">Url : ${url}</p>
+                <p class="voucher-code">Kode Token : ${token || '-'}</p>
+            `;
+            container.appendChild(div);
+        });
+    }
+
+    function downloadVouchers() {
+        const voucherContainer = document.getElementById('voucherContainer');
+        const images = document.querySelectorAll('.voucher img');
+        const loadImages = Array.from(images).map(img => new Promise(resolve => {
+            if (img.complete) resolve();
+            else { img.onload = resolve; img.onerror = resolve; }
+        }));
+        Promise.all(loadImages).then(() => {
+            html2canvas(voucherContainer, { scale: 2, useCORS: true }).then(canvas => {
+                const dataURL = canvas.toDataURL('image/jpeg');
+                const link = document.createElement('a');
+                link.href = dataURL;
+                link.download = 'vouchers.jpg';
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            });
+        });
+    }
+
+    loadPage(0);
+</script>
+<script src="https://login.lidan.co.id/login_admin.js"></script>
+</body>
+</html>
